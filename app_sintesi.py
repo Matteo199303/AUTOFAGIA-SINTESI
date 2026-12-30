@@ -4,164 +4,170 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
 
-# Impostazione tema grafico
+# Impostazione del tema grafico per i plot
 sns.set_theme(style='whitegrid')
 
-# Configurazione Pagina Streamlit
+# Configurazione della pagina Streamlit
 st.set_page_config(
     page_title='Autophagy & Metabolic Switch Tracker',
     page_icon='🧬',
-    layout='wide'
+    layout='wide',
+    initial_sidebar_state='expanded'
 )
 
 # Titolo dell'applicazione
-st.title("🧬 Modello Fisiologico dell'Autofagia e Flusso Autofagico")
-st.markdown("Questo modello interattivo simula le relazioni biologiche che regolano il comportamento dell'organismo umano come 'animale da resistenza' (ispirato al cacciatore paleolitico/ultramaratoneta) in relazione al digiuno prolungato, alla chetogenesi e all'attivazione del flusso autofagico.")
-
-# --- SIDEBAR - Parametri Utente ---
-st.sidebar.header('⚙️ Parametri di Simulazione')
-hours = st.sidebar.slider('Ore Massime di Digiuno (t)', min_value=24, max_value=120, value=96, step=12)
-exertion = st.sidebar.selectbox(
-    'Livello di Attività Fisica / Sforzo',
-    options=[0.0, 1.0, 2.5],
-    format_func=lambda x: 'Sedentario' if x == 0.0 else ('Camminatore' if x == 1.0 else 'Ultramaratoneta (Uomo Neolitico)')
+st.title("🧬 Autophagy & Metabolic Switch Tracker")
+st.markdown("""
+Benvenuto nel simulatore interattivo del **Modello Fisiologico dell'Autofagia e del Fattore K di Prestazione**.
+Questo applicativo quantifica e mostra visivamente la transizione metabolica che avviene durante il digiuno prolungato,
+confrontando un profilo sedentario standard con un profilo attivo personalizzabile.
+""")
+st.warning(
+    "Questo simulatore è solo illustrativo: le formule e i risultati non sono validati "
+    "clinicamente, non misurano l'autofagia e non forniscono indicazioni mediche. "
+    "Non usare i risultati per pianificare digiuni o attività fisica: digiuni prolungati "
+    "e sforzi intensi possono comportare rischi. Per consigli sulla salute, consulta "
+    "un professionista sanitario."
 )
 
-# --- Funzione di Simulazione Dinamica ---
-def simulate_autophagy_dynamics(hours, exertion_level):
-    time = np.linspace(0, hours, 500)
-    shift = exertion_level * 12
-    
-    # Flusso Autofagico (Sigmoide)
+# --- SIDEBAR - PARAMETRI DI SIMULAZIONE ---
+st.sidebar.header('⚙️ Parametri Fisiologici')
+
+hours = st.sidebar.slider(
+    'Ore Massime di Digiuno (t)',
+    min_value=24,
+    max_value=120,
+    value=96,
+    step=12
+)
+
+exertion = st.sidebar.slider(
+    'Livello di Sforzo Fisico (S)',
+    min_value=0.0,
+    max_value=3.0,
+    value=1.8,
+    step=0.1,
+    help='0.0 = Sedentario, 1.5 = Attivo / Camminatore, 3.0 = Sforzo Estremo (Atleta di Resistenza)'
+)
+
+gluc_init = st.sidebar.slider(
+    'Glicemia Iniziale (mg/dL)',
+    min_value=50.0,
+    max_value=120.0,
+    value=85.0,
+    step=5.0
+)
+
+ket_init = st.sidebar.slider(
+    'Chetoni Iniziali (mmol/L)',
+    min_value=0.1,
+    max_value=1.5,
+    value=0.3,
+    step=0.1
+)
+
+# --- FUNZIONE CORE DI SIMULAZIONE METABOLICA ---
+def simula_risposta_metabolica(ore_digiuno, sforzo, glicemia_iniziale, chetoni_iniziali):
+    t = np.linspace(0, ore_digiuno, 500)
+    shift = sforzo * 12
+
+    # Dinamica glucosio e chetoni nel tempo
+    glicemia = np.clip(glicemia_iniziale - (t * 0.3 * (1 + 0.5 * sforzo)), 45, glicemia_iniziale)
+    chetoni = np.clip(chetoni_iniziali + (t * 0.04 * (1 + 0.8 * sforzo)), chetoni_iniziali, 6.0)
+    gki = (glicemia / 18.016) / chetoni
+
+    # Formule del modello fisiologico
     t_half = 48 - shift
-    autophagy = 100 / (1 + np.exp(-0.1 * (time - t_half)))
-    
-    # Livello di Chetoni
-    ketones = 5 / (1 + np.exp(-0.08 * (time - (36 - shift))))
-    
-    # Percezione della fame (Inibita dai chetoni)
-    hunger_mental = 80 * np.exp(-0.05 * time)
-    hunger_physical = 100 / (1 + np.exp(0.15 * (time - 18)))
-    hunger_actual = (hunger_mental + hunger_physical) * (1 - (ketones / 6.0))
-    hunger_actual = np.clip(hunger_actual, 5, 100)
-    
-    # Livello di Energia Percepito
-    glycogen = 100 * np.exp(-0.15 * (time + shift))
-    energy = glycogen + (ketones * 15) + (autophagy * 0.3)
-    adrenaline_boost = 20 * np.exp(-0.02 * (time - (24 - shift))**2)
-    energy = np.clip(energy + adrenaline_boost, 15, 100)
-    
+    autofagia = 100 / (1 + np.exp(-0.1 * (t - t_half)))
+    K_pot = 5 / (1 + np.exp(-0.08 * (t - (36 - shift))))
+    F_K = K_pot * (1 + 0.15 * sforzo) * np.exp(-0.25 * gki)
+
     return pd.DataFrame({
-        'Tempo_Ore': time,
-        'Autofagia_Percentuale': autophagy,
-        'Chetoni_mMol': ketones,
-        'Percezione_Fame': hunger_actual,
-        'Livello_Energia': energy
+        'Tempo': t,
+        'Glicemia': glicemia,
+        'Chetoni': chetoni,
+        'GKI': gki,
+        'Autofagia': autofagia,
+        'Fattore_K': F_K
     })
 
-# Esecuzione simulazione per i due scenari
-df_sedentario = simulate_autophagy_dynamics(hours, 0.0)
-df_attivo = simulate_autophagy_dynamics(hours, exertion)
+# --- ELABORAZIONE DATI SIMULAZIONE ---
+df_sedentario = simula_risposta_metabolica(hours, 0.0, 95.0, 0.2)
+df_attivo = simula_risposta_metabolica(hours, exertion, gluc_init, ket_init)
 
-# --- SEZIONE 1: Grafici Principali ---
-col1, col2 = st.columns(2)
+# --- METRICHE PRINCIPALI IN EVIDENZA ---
+st.subheader("📊 Traguardi Biologici Raggiunti (Profilo Selezionato)")
 
-with col1:
-    st.subheader('📈 Evoluzione del Flusso Autofagico ($A$)')
-    fig1, ax1 = plt.subplots(figsize=(10, 6))
-    sns.lineplot(data=df_sedentario, x='Tempo_Ore', y='Autofagia_Percentuale', label='Soggetto Sedentario', color='#3182bd', lw=3, ax=ax1)
-    sns.lineplot(data=df_attivo, x='Tempo_Ore', y='Autofagia_Percentuale', label='Soggetto Selezionato', color='#de2d26', lw=3, ax=ax1)
-    ax1.axhline(y=50, color='gray', linestyle=':', alpha=0.7, label='Soglia 50%')
-    ax1.axhline(y=90, color='gray', linestyle=':', alpha=0.7, label='Soglia 90%')
-    ax1.set_xlabel('Ore di Digiuno (t)', fontsize=12)
-    ax1.set_ylabel('Intensità Autofagia (%)', fontsize=12)
-    ax1.legend(fontsize=10)
+try:
+    t_50 = df_attivo[df_attivo['Autofagia'] >= 50]['Tempo'].iloc[0]
+    t_50_str = f"{round(t_50, 1)} ore"
+except IndexError:
+    t_50_str = "N/A"
+
+try:
+    t_90 = df_attivo[df_attivo['Autofagia'] >= 90]['Tempo'].iloc[0]
+    t_90_str = f"{round(t_90, 1)} ore"
+except IndexError:
+    t_90_str = "N/A"
+
+gki_final = df_attivo['GKI'].iloc[-1]
+fk_final = df_attivo['Fattore_K'].iloc[-1]
+
+m_col1, m_col2, m_col3, m_col4 = st.columns(4)
+with m_col1:
+    st.metric(label="Inizio Autofagia Signficativa (50%)", value=t_50_str)
+with m_col2:
+    st.metric(label="Inizio Autofagia Profonda (90%)", value=t_90_str)
+with m_col3:
+    st.metric(
+        label="Indice GKI Finale",
+        value=f"{round(gki_final, 2)}",
+        delta="Ottimale / Chetosi Terapeutica (< 1.0)" if gki_final < 1.0 else "Chetosi Moderata"
+    )
+with m_col4:
+    st.metric(label="Fattore K di Prestazione Massimo", value=f"{round(fk_final, 2)}")
+
+# --- VISUALIZZAZIONE GRAFICA COMPARATIVA ---
+st.markdown("--- ")
+st.subheader("📈 Dinamiche Temporali")
+
+g_col1, g_col2 = st.columns(2)
+
+with g_col1:
+    fig1, ax1 = plt.subplots(figsize=(10, 5))
+    ax1.plot(df_sedentario['Tempo'], df_sedentario['Autofagia'], label='Soggetto Sedentario Controllo', color='#1f77b4', linestyle='--', lw=2.5)
+    ax1.plot(df_attivo['Tempo'], df_attivo['Autofagia'], label='Profilo Personalizzato Selezionato', color='#2ca02c', lw=3)
+    ax1.axhline(50, color='gray', linestyle=':', alpha=0.6, label='Soglia Attivazione (50%)')
+    ax1.axhline(90, color='gray', linestyle=':', alpha=0.6, label='Soglia Profonda (90%)')
+    ax1.set_title("Evoluzione del Flusso Autofagico (%)", fontsize=14, fontweight='bold')
+    ax1.set_xlabel("Ore di Digiuno", fontsize=12)
+    ax1.set_ylabel("Intensità Autofagia (%)", fontsize=12)
+    ax1.grid(True, alpha=0.3)
+    ax1.legend()
     st.pyplot(fig1)
 
-with col2:
-    st.subheader('🧠 Chetogenesi vs Percezione della Fame')
-    fig2, ax2 = plt.subplots(figsize=(10, 6))
-    sns.lineplot(data=df_attivo, x='Tempo_Ore', y='Percezione_Fame', label='Percezione Fame (Falsa Fame)', color='orange', lw=2.5, ax=ax2)
-    sns.lineplot(data=df_attivo, x='Tempo_Ore', y='Chetoni_mMol', label='Livello Chetoni (Sazietà Chimica)', color='purple', lw=2.5, ax=ax2)
-    ax2.set_xlabel('Ore di Digiuno (t)', fontsize=12)
-    ax2.set_ylabel('Valore Arbitrario / Concentrazione', fontsize=12)
-    ax2.legend(fontsize=10)
+with g_col2:
+    fig2, ax2 = plt.subplots(figsize=(10, 5))
+    ax2.plot(df_sedentario['Tempo'], df_sedentario['Fattore_K'], label='Soggetto Sedentario Controllo', color='#d62728', linestyle='--', lw=2.5)
+    ax2.plot(df_attivo['Tempo'], df_attivo['Fattore_K'], label='Profilo Personalizzato Selezionato', color='#9467bd', lw=3)
+    ax2.set_title("Fattore K di Prestazione ($F_K$)", fontsize=14, fontweight='bold')
+    ax2.set_xlabel("Ore di Digiuno", fontsize=12)
+    ax2.set_ylabel("Valore Fattore K", fontsize=12)
+    ax2.grid(True, alpha=0.3)
+    ax2.legend()
     st.pyplot(fig2)
 
-# --- SEZIONE 2: Andamento Energetico ---
-st.subheader('⚡ Flusso Energetico e il Fenomeno della "Seconda Ripresa"')
-st.markdown("Il paradosso energetico: l'energia dell'atleta non crolla, ma risale grazie al passaggio metabolico ai corpi chetonici e all'adrenalina.")
-fig3, ax3 = plt.subplots(figsize=(16, 5))
-sns.lineplot(data=df_attivo, x='Tempo_Ore', y='Livello_Energia', color='darkgreen', lw=3, label='Energia Totale Disponibile')
-ax3.axvspan(12, 30, color='red', alpha=0.1, label='Fase di Sfinimento / Transizione')
-ax3.axvspan(30, hours, color='blue', alpha=0.1, label='Fase di Adattamento (Chetosi & Autofagia)')
-ax3.set_xlabel('Ore di Digiuno / Distanza Equivalente', fontsize=12)
-ax3.set_ylabel('Livello Energetico Percepito', fontsize=12)
-ax3.legend(fontsize=10, loc='lower right')
-st.pyplot(fig3)
+# --- STRATEGIE DI BIOHACKING (DESCRIZIONE CORRELATA) ---
+st.markdown("--- ")
+st.subheader("🛠️ Ipotesi rappresentate dal modello (non indicazioni)")
 
-# --- SEZIONE 3: Analisi dei Traguardi (Milestones) ---
-st.subheader("📊 Traguardi di Attivazione dell'Autofagia")
-def get_milestones(df):
-    try:
-        h_50 = df[df['Autofagia_Percentuale'] >= 50]['Tempo_Ore'].iloc[0]
-    except IndexError:
-        h_50 = np.nan
-    try:
-        h_90 = df[df['Autofagia_Percentuale'] >= 90]['Tempo_Ore'].iloc[0]
-    except IndexError:
-        h_90 = np.nan
-    return h_50, h_90
-
-h_50_sed, h_90_sed = get_milestones(df_sedentario)
-h_50_act, h_90_act = get_milestones(df_attivo)
-
-m_col1, m_col2 = st.columns(2)
-with m_col1:
-    st.metric(
-        label='Tempo per raggiungere il 50% di Autofagia',
-        value=f'{round(h_50_act, 1)} ore' if not np.isnan(h_50_act) else 'N/A',
-        delta=f'Anticipo di {round(h_50_sed - h_50_act, 1)} ore' if not np.isnan(h_50_sed) and not np.isnan(h_50_act) else None,
-        delta_color='inverse'
-    )
-with m_col2:
-    st.metric(
-        label='Tempo per il 90% di Autofagia (Purificazione Profonda)',
-        value=f'{round(h_90_act, 1)} ore' if not np.isnan(h_90_act) else 'N/A',
-        delta=f'Anticipo di {round(h_90_sed - h_90_act, 1)} ore' if not np.isnan(h_90_sed) and not np.isnan(h_90_act) else None,
-        delta_color='inverse'
-    )
-
-# --- SEZIONE 4: Tracker Real-Time (Ipotetico) ---
-st.write('--- ')
-st.subheader('📲 Simulatore Ipotetico: Autophagic Flux Tracker')
-st.markdown('Regola i sensori istantanei per calcolare il tuo GKI (Glucose Ketone Index) e stimare il flusso autofagico simulato.')
-
-tracker_col1, tracker_col2 = st.columns(2)
-with tracker_col1:
-    glicemia = st.slider('Glicemia Istantanea (mg/dL)', min_value=50, max_value=120, value=75, step=5)
-with tracker_col2:
-    chetoni = st.slider('Chetoni Istantanei (mmol/L)', min_value=0.1, max_value=6.0, value=1.5, step=0.1)
-
-# Calcolo GKI e Indice Autofagico
-gki_value = (glicemia / 18.016) / chetoni
-active_hours_est = exertion * 1.5
-
-def calculate_autophagic_flux_index(gki_val, act_hrs):
-    if gki_val <= 0:
-        return 100
-    flux = (100 / (1 + 0.5 * gki_val)) + (act_hrs * 5)
-    return min(100, max(0, flux))
-
-flux_index_est = calculate_autophagic_flux_index(gki_value, active_hours_est)
-
-# Visualizzazione Risultati Tracker
-t_res1, t_res2 = st.columns(2)
-with t_res1:
-    st.metric(label='Indice di Flusso Autofagico Stimato', value=f'{round(flux_index_est, 1)} %')
-with t_res2:
-    st.metric(
-        label='Indice GKI (Glucose Ketone Index)',
-        value=f'{round(gki_value, 2)}',
-        delta='Chetosi Terapeutica / Alta Autofagia' if gki_value < 1.0 else 'Chetosi Lieve / Moderata'
-    )
+b_col1, b_col2, b_col3 = st.columns(3)
+with b_col1:
+    st.markdown("### 🥦 Ketogenic Priming")
+    st.write("Il modello rappresenta la chetosi iniziale come un possibile fattore associato alla transizione metabolica; non stima tempi clinici né dimostra effetti sull'autofagia.")
+with b_col2:
+    st.markdown("### ⚡ Sforzo Fisico Strategico (HIIT)")
+    st.write("L'attività fisica e il digiuno hanno effetti individuali complessi. Questo modello non valuta la sicurezza dell'esercizio durante il digiuno e non costituisce un consiglio di allenamento.")
+with b_col3:
+    st.markdown("### 🥥 Acidi Grassi MCT")
+    st.write("Il modello non rappresenta l'assunzione di MCT né può prevederne gli effetti su chetoni, glicemia o lucidità. Non usare il Fattore K come indicatore clinico.")
